@@ -275,7 +275,7 @@ export default function MoonCanvas({
 
       sparklePhase[i] = Math.random() * Math.PI * 2;
       sparkleSpeed[i] = 0.28 + Math.random() * 0.34;
-      sparkleSize[i] = 16 + Math.random() * 14;
+      sparkleSize[i] = 22 + Math.random() * 18;
     }
 
     const sparkleGeo = new THREE.BufferGeometry();
@@ -302,10 +302,10 @@ export default function MoonCanvas({
         void main() {
           // Sparse pulse: spends most of its cycle dark, then glints gently
           float wave = max(0.0, sin(uTime * aSpeed + aPhase));
-          vTwinkle = pow(wave, 16.0);
+          vTwinkle = pow(wave, 12.0);
           vMix = fract(aPhase * 1.618);
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = aSize * uPixelRatio * (0.45 + 0.55 * vTwinkle);
+          gl_PointSize = aSize * uPixelRatio * (0.5 + 0.5 * vTwinkle);
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
@@ -320,14 +320,14 @@ export default function MoonCanvas({
           float d = length(uv);
           if (d > 0.5) discard;
 
-          // Delicate 4-point star flare + tiny soft core
-          float core = exp(-d * 11.0);
-          float rayX = exp(-abs(uv.y) * 34.0) * exp(-abs(uv.x) * 6.5);
-          float rayY = exp(-abs(uv.x) * 34.0) * exp(-abs(uv.y) * 6.5);
-          float flare = clamp(core + (rayX + rayY) * 0.65, 0.0, 1.0);
+          // Delicate 4-point star flare + soft core
+          float core = exp(-d * 9.5);
+          float rayX = exp(-abs(uv.y) * 30.0) * exp(-abs(uv.x) * 5.8);
+          float rayY = exp(-abs(uv.x) * 30.0) * exp(-abs(uv.y) * 5.8);
+          float flare = clamp(core + (rayX + rayY) * 0.78, 0.0, 1.0);
 
           vec3 col = mix(uColorA, uColorB, vMix);
-          float alpha = flare * vTwinkle * 0.44;
+          float alpha = flare * vTwinkle * 0.68;
           gl_FragColor = vec4(col, alpha);
         }
       `,
