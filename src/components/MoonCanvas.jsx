@@ -258,6 +258,86 @@ export default function MoonCanvas({
     scene.add(nearStars.points);
     scene.add(farStars.points);
 
+    // Occasional quiet 4-point sparkles in outer deep space (never bright behind text)
+    const sparkleCount = 18;
+    const sparklePos = new Float32Array(sparkleCount * 3);
+    const sparklePhase = new Float32Array(sparkleCount);
+    const sparkleSpeed = new Float32Array(sparkleCount);
+    const sparkleSize = new Float32Array(sparkleCount);
+
+    for (let i = 0; i < sparkleCount; i += 1) {
+      // Bias slightly toward outer sky margins so text zones remain calm
+      const angle = (i / sparkleCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const dist = 3.2 + Math.random() * 4.5;
+      sparklePos[i * 3] = Math.cos(angle) * dist * 1.35;
+      sparklePos[i * 3 + 1] = Math.sin(angle) * dist * 0.82;
+      sparklePos[i * 3 + 2] = -6 - Math.random() * 10;
+
+      sparklePhase[i] = Math.random() * Math.PI * 2;
+      sparkleSpeed[i] = 0.28 + Math.random() * 0.34;
+      sparkleSize[i] = 16 + Math.random() * 14;
+    }
+
+    const sparkleGeo = new THREE.BufferGeometry();
+    sparkleGeo.setAttribute('position', new THREE.BufferAttribute(sparklePos, 3));
+    sparkleGeo.setAttribute('aPhase', new THREE.BufferAttribute(sparklePhase, 1));
+    sparkleGeo.setAttribute('aSpeed', new THREE.BufferAttribute(sparkleSpeed, 1));
+    sparkleGeo.setAttribute('aSize', new THREE.BufferAttribute(sparkleSize, 1));
+
+    const sparkleMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uColorA: { value: new THREE.Color(0xf2efe9) },
+        uColorB: { value: new THREE.Color(0xcbb994) },
+      },
+      vertexShader: `
+        attribute float aPhase;
+        attribute float aSpeed;
+        attribute float aSize;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying float vTwinkle;
+        varying float vMix;
+        void main() {
+          // Sparse pulse: spends most of its cycle dark, then glints gently
+          float wave = max(0.0, sin(uTime * aSpeed + aPhase));
+          vTwinkle = pow(wave, 16.0);
+          vMix = fract(aPhase * 1.618);
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * uPixelRatio * (0.45 + 0.55 * vTwinkle);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        varying float vTwinkle;
+        varying float vMix;
+        void main() {
+          if (vTwinkle < 0.01) discard;
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          if (d > 0.5) discard;
+
+          // Delicate 4-point star flare + tiny soft core
+          float core = exp(-d * 11.0);
+          float rayX = exp(-abs(uv.y) * 34.0) * exp(-abs(uv.x) * 6.5);
+          float rayY = exp(-abs(uv.x) * 34.0) * exp(-abs(uv.y) * 6.5);
+          float flare = clamp(core + (rayX + rayY) * 0.65, 0.0, 1.0);
+
+          vec3 col = mix(uColorA, uColorB, vMix);
+          float alpha = flare * vTwinkle * 0.44;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sparkles = new THREE.Points(sparkleGeo, sparkleMat);
+    scene.add(sparkles);
+
     // Responsive sizing & exact screen-space hit-zone bounds
     let targetMoonX = 0;
     let targetMoonY = 0;
@@ -266,8 +346,10 @@ export default function MoonCanvas({
     const updateSize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const pr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
+      sparkleMat.uniforms.uPixelRatio.value = pr;
       camera.aspect = w / h;
 
       let camZ;
@@ -360,6 +442,7 @@ export default function MoonCanvas({
       if (!isReduced) {
         idleRotation += dt * 0.032;
         spaceMat.uniforms.uTime.value += dt;
+        sparkleMat.uniforms.uTime.value += dt;
         nearStars.points.rotation.y += dt * 0.0045;
         nearStars.points.rotation.x += dt * 0.0012;
         farStars.points.rotation.y += dt * 0.002;
@@ -404,6 +487,8 @@ export default function MoonCanvas({
       farStars.geo.dispose();
       farStars.mat.dispose();
       farStars.tex.dispose();
+      sparkleGeo.dispose();
+      sparkleMat.dispose();
       loadedColorMap?.dispose();
       loadedNormalMap?.dispose();
       renderer.dispose();
